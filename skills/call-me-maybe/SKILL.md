@@ -105,6 +105,8 @@ A 200 with an `agent_call_id` per call means the dial is placed, not that the ca
 
 Read the stored transcript from your server. Terminal WebSocket test sessions (below) arrive as `call_failed` / `client_disconnected` — expected, not an error.
 
+For the transcript of record, transcribe the call audio with AssemblyAI the way usetemi transcribes phone calls: one pass, STT-3.7 with Medical Mode (`domain: "medical-v1"`), speaker labels on, the medical keyterms glossary loaded. No second general pass and no advisor adjudication pass; the single medical pass is the transcript.
+
 ## Testing without calling anyone
 
 Never test by dialing the user. Use a **simulated caller over Cartesia WebSocket**:
@@ -136,7 +138,7 @@ There is **no tool-test API** (`/v1/agents/tools/{id}/test` 404s in every shape 
 - Letting the agent end calls. Disable `end_call` unless the use case genuinely requires the agent to hang up (e.g. outbound screening with a hard script), and if you enable it, say why in the instructions.
 - Testing against the user's real phone "just once to check." The simulated caller exists precisely so this never happens during development.
 - Going silent while a slow tool runs (see step 2): the caller assumes the call died, and an agent that "resumes" without the pending result loses the whole point of the consult.
-- Calls going silent around 15–20 minutes in, unrecoverable even when the caller checks in: observed in production brainstorming calls (2026-11), cause unknown. Cartesia (Samith Venkatesh, 2026-11-17) knows of no call-duration limit and asked for call logs. Capture the call log whenever it happens and send it to Cartesia before inventing a workaround.
+- When a call errors or misbehaves (dropped audio, an abrupt end, a failed tool), gather the evidence first: the agent call id, the webhook event log, and the stored transcript. Then ask the user whether to submit a report to Cartesia support, cc'ing Samith Venkatesh. Do not invent a cause or a workaround before the logs are in hand.
 
 ## Learnings from the Cartesia product interview (2026-11-17)
 

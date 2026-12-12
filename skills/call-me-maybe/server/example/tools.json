@@ -1,0 +1,19 @@
+[
+  {
+    "name": "start_advisor",
+    "description": "Starts a slower advisor reviewing the conversation so far. Call once, a few minutes in. Returns immediately.",
+    "properties": {
+      "session_notes": {
+        "type": "string",
+        "description": "Faithful summary of what the user has said so far, with their most vivid statements as near-verbatim quotes. No invented feelings or events."
+      }
+    },
+    "required": ["session_notes"]
+  },
+  {
+    "name": "fetch_updates",
+    "description": "Fetches the advisor's note if it is ready. Call before wrapping up. Returns a short note or a message to proceed without it.",
+    "properties": {},
+    "required": []
+  }
+]

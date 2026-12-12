@@ -1,0 +1,39 @@
+name: lint
+
+# Checks the Python code that ships inside skills. Ruff reads each folder's
+# own pyproject.toml; tests are stdlib unittest and touch no network.
+on:
+  pull_request:
+    paths:
+      - "skills/**/*.py"
+      - "skills/**/pyproject.toml"
+      - ".github/workflows/lint.yml"
+  push:
+    branches: [main]
+    paths:
+      - "skills/**/*.py"
+      - "skills/**/pyproject.toml"
+      - ".github/workflows/lint.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # The oldest version the shared server code supports.
+          python-version: "3.11"
+
+      - name: Ruff
+        run: |
+          pip install ruff==0.17.7
+          ruff check skills
+          ruff format --check skills
+
+      - name: call-me-maybe server tests
+        run: python -m unittest discover -s skills/call-me-maybe/server -v

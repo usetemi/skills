@@ -1,0 +1,16 @@
+{
+  "name": "Example check-in caller",
+  "config": {
+    "initial_message": "Hi, it's your assistant calling for the check-in you asked for. Got a few minutes?",
+    "timezone": "America/Los_Angeles",
+    "audio": {
+      "input": {"keyterms": ["check-in"]},
+      "output": {"voice_id": "<Cartesia voice id>"}
+    },
+    "system_tools": {
+      "voicemail_detection": {
+        "message": "Hi, it's your assistant calling for your check-in. I'll try again later."
+      }
+    }
+  }
+}

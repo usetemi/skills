@@ -1,0 +1,5 @@
+# Per-deployment secrets and runtime state never enter git.
+secret.txt
+tool_token.txt
+state/
+build_results.json

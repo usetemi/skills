@@ -1,6 +1,6 @@
 ---
 name: call-me-maybe
-description: Build a reusable voice layer for AI agents on Cartesia Managed Agents: give an agent you normally type to (a personal assistant, a coworker agent, a coding agent) the ability to call the user by phone, hold a live spoken conversation, and hand back a transcript. Agent + webhook server + optional mid-call tools, with a no-hangup configuration and a WebSocket simulated caller for testing without dialing anyone. Continually a prototype. Use when the user wants to talk to an AI agent by phone instead of typing, wants an agent that calls them to coach, interview, remind, teach, or check in, or asks to build, debug, or extend a Cartesia voice agent or its call webhooks.
+description: Build a reusable voice layer for AI agents on Cartesia Managed Agents: give an agent you normally type to (a personal assistant, a coworker agent, a coding agent) the ability to call the user by phone, hold a live spoken conversation, and hand back a transcript. Agent + webhook server + optional mid-call tools, with a fenced end-call configuration (the agent may hang up only after an anything-else check) and a WebSocket simulated caller for testing without dialing anyone. Continually a prototype. Use when the user wants to talk to an AI agent by phone instead of typing, wants an agent that calls them to coach, interview, remind, teach, or check in, or asks to build, debug, or extend a Cartesia voice agent or its call webhooks.
 ---
 
 # call-me-maybe: a voice layer for calling AI agents
@@ -78,7 +78,8 @@ Keep the server dependency-free (stdlib only) unless you have a reason; state as
 - `speculative_generation: true`, `prompt_optimization: false` (you wrote the prompt; don't let the platform rewrite it).
 - `turn.inactivity_end_call_secs` — **must be ≤ 240**; the API rejects higher values. `inactivity_check_in_secs: null` (no robotic "are you still there?").
 - `system_tools`:
-  - `end_call: null`, `send_dtmf: null`, `transfer_to_number: null` — disabled. **The agent never hangs up; the callee ends the call.** This is a product decision, not an oversight: an agent that can hang up will eventually hang up on the user mid-thought.
+  - `send_dtmf: null`, `transfer_to_number: null` — disabled.
+  - `end_call` — enabled, but fenced. The agent may end the call only at wrap-up, and only after asking the callee whether there is anything else and hearing that there is not (or hearing a goodbye). If the callee names one more thing, handle it and ask again. Never end mid-thought and never end unilaterally: an agent that hangs up on its own timing will eventually hang up on the user mid-thought.
   - `skip_turn` — enabled, with a description telling the agent to stay silent when the caller's turn is clearly unfinished (trailing off, thinking aloud). `wait_timeout_secs: 120`.
   - `voicemail_detection` — enabled, usable only before any live human has spoken, `pre_tool_speech: "off"`, with a message of **at most ~15 seconds** of speech: who is calling and what about, nothing more.
 - Attach `tools: [{id: ...}]` and `event_webhook_id` from step 2.
@@ -126,7 +127,7 @@ There is **no tool-test API** (`/v1/agents/tools/{id}/test` 404s in every shape 
 - **Hard vocabulary goes in dictionaries, not hopes.** Drug names and other hard-to-say words belong in a Cartesia pronunciation dictionary (phoneme entries; Cartesia's pronunciation guide plus a coding agent produces them), and hard-to-hear words belong in `audio.input.keyterms` so the ASR (Ink) primes for them.
 - State the conversation norms explicitly: don't repeat back what the caller said, don't summarize unless asked, answer the question asked then stop and let them steer, offer one follow-up direction at a time.
 - Give the agent its knowledge in the prompt for a one-off agent (a few thousand words is fine); for anything that changes, prefer a fetch tool over prompt stuffing.
-- Tell it what to do at the edges: unsure → say so and reason aloud; goodbye → say goodbye warmly and let the callee end the call; silence → wait (skip_turn), don't narrate.
+- Tell it what to do at the edges: unsure → say so and reason aloud; wrapping up → ask whether there is anything else, and only when the callee says no (or says goodbye) say goodbye warmly and end the call; silence → wait (skip_turn), don't narrate.
 
 ## Pitfalls (each one cost real time once)
 
@@ -135,7 +136,7 @@ There is **no tool-test API** (`/v1/agents/tools/{id}/test` 404s in every shape 
 - A `required` dynamic-variable parameter → tool creation rejected.
 - Reading a GitHub-style "created" response as success without the `GET` readback — attach steps fail silently; read back every time.
 - Voicemail messages that explain the whole product: if the call lands on voicemail you get one short message, ~15 seconds. Anything longer gets cut off and sounds broken.
-- Letting the agent end calls. Disable `end_call` unless the use case genuinely requires the agent to hang up (e.g. outbound screening with a hard script), and if you enable it, say why in the instructions.
+- Ending the call without the anything-else check. `end_call` is allowed, but only at wrap-up and only after the agent asks whether there is anything else and the callee confirms there is not. State the fence in the instructions; an unfenced agent will eventually hang up mid-thought.
 - Testing against the user's real phone "just once to check." The simulated caller exists precisely so this never happens during development.
 - Going silent while a slow tool runs (see step 2): the caller assumes the call died, and an agent that "resumes" without the pending result loses the whole point of the consult.
 - When a call errors or misbehaves (dropped audio, an abrupt end, a failed tool), gather the evidence first: the agent call id, the webhook event log, and the stored transcript. Then ask the user whether to submit a report to Cartesia support, cc'ing Samith Venkatesh. Do not invent a cause or a workaround before the logs are in hand.

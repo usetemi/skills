@@ -89,11 +89,21 @@ def create_agent(name: str, config: dict) -> dict:
 
 
 def patch_agent(agent_id: str, config: dict, version_description: str) -> dict:
-    return request(
-        "PATCH",
-        f"/v1/agents/{agent_id}",
-        {"version_description": version_description, "config": config},
-    )
+    """Replace the agent's config. A rerun with no change still succeeds.
+
+    The API rejects a version_description when the config is unchanged, so
+    that case is retried without one (a no-op that keeps the current version).
+    """
+    path = f"/v1/agents/{agent_id}"
+    try:
+        return request(
+            "PATCH", path, {"version_description": version_description, "config": config}
+        )
+    except CartesiaError as e:
+        message = e.body.get("message", "") if isinstance(e.body, dict) else ""
+        if e.status != 400 or "only allowed when the agent configuration changes" not in message:
+            raise
+        return request("PATCH", path, {"config": config})
 
 
 def get_agent(agent_id: str) -> dict:

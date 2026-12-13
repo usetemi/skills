@@ -62,9 +62,14 @@ The API base comes from `CARTESIA_API_BASE` (any proxy that injects Cartesia aut
 4. **Test** with a simulated caller (below). Never by dialing the user.
 5. **Call.** `python3 server/place_call.py --deployment DIR --from-number-id ap_... --to +1... --var session_date="Tuesday, November 10, 2026"`. A 2xx with an agent call id means the dial is placed, not that the callee answered; the webhook events say what happened.
 
-### Transcript hand-back
+### After the call: processing starts on its own
 
-The agent that asked for the call gets its transcript from its own server: take the agent call id `place_call.py` printed and poll `GET /transcript?call_id=<id>` with the `X-Webhook-Secret` header. It answers 404 until the call ends, then the stored terminal event. Simulated WebSocket sessions end as `call_failed` / `client_disconnected`; that is expected, not an error. Details are in `callserver.py`'s docstring.
+The end of a call should start its follow-up with no one asking: summarize it, act on anything the callee asked for, report back. Two hooks, pick by how the calling agent can be reached:
+
+- **The agent waits for the call.** `place_call.py --wait 1800` dials, then polls the deployment's own server until the call ends and prints the conversation as JSON lines (turns, tool calls, `end_reason`). An agent that can stay in its turn, or poll in short steps, processes the call the moment it ends. Short-lived exec paths that time out on long commands should poll `GET /transcript?call_id=<id>` (header `X-Webhook-Secret`) in a loop instead: 404 until the call ends, then the stored terminal event.
+- **The server hands the call off.** Define `on_call_end(record)` in the deployment's `tools.py`. `callserver.py` runs it once per call, on a background thread, right after storing the terminal event (`record` is what `GET /transcript` returns). Use it to wake or notify the agent that placed the call: write to its queue, call its wake endpoint, start its job. Keep secrets for that in the deployment directory, never in the code.
+
+Either way, notes the callee asked for during the call (taken by a note tool, for example) are follow-up work for the calling agent, not just transcript lines. Simulated WebSocket sessions end as `call_failed` / `client_disconnected`; that is expected, not an error.
 
 ## Agent config: why each setting
 
@@ -108,8 +113,9 @@ There is **no tool-test API** (`/v1/agents/tools/{id}/test` 404s in every shape 
 
 ## Pitfalls (each one cost real time once)
 
-The code now prevents the first four; they stay here so a reader working without it knows them.
+The code now prevents the first five; they stay here so a reader working without it knows them.
 
+- Re-running `build_agent.py` on an unchanged config: the API rejects a `version_description` with 400, so the code retries without one. The agent readback lists every system tool the API knows, with `null` for disabled ones (`say_verbatim` appeared in Dec 2026), so compare enabled tools only.
 - Mixed path versioning: webhooks (`/agents/webhooks`) and calls (`/agents/calls`) have no `/v1`; tools, agents and WebSocket sessions do. `/v1/agents/webhooks` 404s.
 - `inactivity_end_call_secs` above 240 → 400 "Too big".
 - A `required` dynamic-variable parameter → tool creation rejected.

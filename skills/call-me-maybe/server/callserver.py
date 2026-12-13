@@ -14,6 +14,11 @@ Deployment directory (everything a deployment owns lives here):
                      text the voice agent hears. It is served at
                      `POST /tools/<name>`. Handlers must answer in about a
                      second: run slow work with `BackgroundJobs`.
+                     May also define `on_call_end(record)`: called once per
+                     call, on a background thread, right after the call's
+                     terminal event is stored. `record` is what
+                     `GET /transcript` returns. Use it to hand the call to
+                     the agent that placed it (wake it, queue it, notify).
 - `state/`           written by this server: `events.jsonl`, `calls.json`,
                      `transcripts/<call_id>.json`, `jobs/`.
 
@@ -142,14 +147,32 @@ class BackgroundJobs:
         log("job_finished", job=path.stem, status=rec["status"], secs=rec["secs"])
 
 
-def load_tools(deployment: pathlib.Path) -> dict[str, ToolHandler]:
+CallEndHook = Callable[[dict], None]
+
+
+def load_tools(deployment: pathlib.Path) -> tuple[dict[str, ToolHandler], CallEndHook | None]:
+    """Return the deployment's tool handlers and its optional `on_call_end`."""
     path = deployment / "tools.py"
     if not path.exists():
-        return {}
+        return {}, None
     spec = importlib.util.spec_from_file_location("deployment_tools", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return dict(module.TOOLS)
+    return dict(getattr(module, "TOOLS", {})), getattr(module, "on_call_end", None)
+
+
+def run_call_end_hook(hook: CallEndHook, record: dict) -> None:
+    """Run `on_call_end` off the request thread; a failing hook is only logged."""
+
+    def target() -> None:
+        call_id = record["event"].get("call_id")
+        try:
+            hook(record)
+            log("call_end_hook_done", call_id=call_id)
+        except Exception as e:  # noqa: BLE001 - the hook is deployment code
+            log("call_end_hook_failed", call_id=call_id, error=type(e).__name__)
+
+    threading.Thread(target=target, daemon=True).start()
 
 
 class CallStore:
@@ -164,8 +187,12 @@ class CallStore:
         self.seen = state_dir / "seen_ids.json"
         self.lock = threading.Lock()
 
-    def record(self, event: dict) -> bool:
-        """Store one webhook event. Returns False for a redelivered duplicate."""
+    def record(self, event: dict) -> tuple[bool, dict | None]:
+        """Store one webhook event.
+
+        Returns (fresh, terminal record). fresh is False for a redelivered
+        duplicate; the terminal record is set only for a fresh call-ending event.
+        """
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         rec = {"received_at": now, "event": event}
         with self.lock:
@@ -173,7 +200,7 @@ class CallStore:
             if request_id:
                 seen = _load_json(self.seen, [])
                 if request_id in seen:
-                    return False
+                    return False, None
                 _atomic_write(self.seen, json.dumps((seen + [request_id])[-SEEN_LIMIT:]))
             with self.events.open("a") as f:
                 f.write(json.dumps(rec) + "\n")
@@ -186,14 +213,14 @@ class CallStore:
             )
             log("webhook_event", type=etype, terminal=terminal)
             if not terminal:
-                return True
+                return True, None
             call_id = str(event.get("call_id") or call.get("id") or "unknown")
             safe = "".join(c for c in call_id if c.isalnum() or c in "-_")[:80] or "unknown"
             _atomic_write(self.transcripts / f"{safe}.json", json.dumps(rec, indent=2))
             calls = _load_json(self.calls, {})
             calls[safe] = {"type": etype, "end_reason": call.get("end_reason"), "received_at": now}
             _atomic_write(self.calls, json.dumps(calls, indent=2))
-        return True
+        return True, rec
 
     def transcript(self, call_id: str | None) -> str | None:
         calls = _load_json(self.calls, {})
@@ -213,7 +240,7 @@ def make_server(deployment: pathlib.Path, port: int, host: str = "0.0.0.0") -> T
     secret = read_secret(deployment / "secret.txt").encode()
     tool_token = read_secret(deployment / "tool_token.txt").encode()
     store = CallStore(deployment / "state")
-    tools = load_tools(deployment)
+    tools, on_call_end = load_tools(deployment)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -268,7 +295,9 @@ def make_server(deployment: pathlib.Path, port: int, host: str = "0.0.0.0") -> T
                 event = self._read_json()
                 if event is None:
                     return self._send(400, {"error": "bad body"})
-                fresh = store.record(event)
+                fresh, ended = store.record(event)
+                if ended and on_call_end:
+                    run_call_end_hook(on_call_end, ended)
                 return self._send(200, {"ok": True, "duplicate": not fresh})
             if path.startswith("/tools/"):
                 handler = tools.get(path[len("/tools/") :])

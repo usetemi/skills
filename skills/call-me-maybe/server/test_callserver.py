@@ -134,5 +134,44 @@ class BuildAgentTest(unittest.TestCase):
             )
 
 
+HOOK_TOOLS = """
+import json, pathlib
+OUT = pathlib.Path(__file__).resolve().parent / "ended.jsonl"
+TOOLS = {}
+def on_call_end(record):
+    with OUT.open("a") as f:
+        f.write(json.dumps(record["event"]["call_id"]) + "\\n")
+"""
+
+
+class CallEndHookTest(unittest.TestCase):
+    call = ServerTest.call
+    tearDown = ServerTest.tearDown
+
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        (self.dir / "tools.py").write_text(HOOK_TOOLS)
+        for name, value in (("secret.txt", "s3cret"), ("tool_token.txt", "t0ken")):
+            (self.dir / name).write_text(value)
+            (self.dir / name).chmod(0o600)
+        self.server = callserver.make_server(self.dir, 0, host="127.0.0.1")
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def test_hook_runs_once_per_ended_call(self):
+        secret = {"X-Webhook-Secret": "s3cret"}
+        turn = {"type": "call_turn", "call_id": "ac_9", "webhook_request_id": "r0"}
+        end = {"type": "call_completed", "call_id": "ac_9", "webhook_request_id": "r1"}
+        for event in (turn, end, end):
+            self.assertEqual(self.call("POST", "/cartesia-webhook", event, secret)[0], 200)
+        out = self.dir / "ended.jsonl"
+        for _ in range(50):
+            if out.exists():
+                break
+            time.sleep(0.05)
+        time.sleep(0.2)
+        self.assertEqual(out.read_text().splitlines(), ['"ac_9"'])
+
+
 if __name__ == "__main__":
     unittest.main()

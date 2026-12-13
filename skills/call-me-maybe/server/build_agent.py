@@ -156,7 +156,13 @@ def readback_problems(agent: dict, sent: dict) -> list[str]:
     got_tools = sorted(t.get("id") for t in got.get("tools") or [])
     if want_tools != got_tools:
         problems.append("tools")
-    if set(got.get("system_tools") or {}) != set(sent["system_tools"]):
+
+    # Compare enabled tools only: the API lists every system tool it knows,
+    # with null for the disabled ones, and adds new ones over time.
+    def enabled(tools: dict | None) -> set[str]:
+        return {name for name, value in (tools or {}).items() if value is not None}
+
+    if enabled(got.get("system_tools")) != enabled(sent["system_tools"]):
         problems.append("system_tools")
     return problems
 

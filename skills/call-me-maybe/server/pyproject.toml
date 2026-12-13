@@ -1,0 +1,13 @@
+# Lint config for the call-me-maybe shared server code. The code itself is
+# stdlib-only Python 3.11+ and has no build or runtime dependencies.
+[project]
+name = "call-me-maybe-server"
+version = "0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE"]

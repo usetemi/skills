@@ -48,10 +48,18 @@ SPECS = [
             "sources. Use it whenever the caller asks about anything current or "
             "factual you aren't sure of: news, prices, hours, weather, people, "
             "places. Say you're looking it up first. Give the answer in a sentence "
-            "or two; never read sources or links aloud."
+            "or two; never read sources or links aloud. If you didn't catch a "
+            "name clearly, ask them to repeat or spell it before you search."
         ),
         "properties": {
-            "query": {"type": "string", "description": "A complete, specific question."}
+            "query": {
+                "type": "string",
+                "description": (
+                    "A complete question in the caller's own words. Keep names, "
+                    "codes and numbers exactly as they said them; don't swap in "
+                    "a different name you think they meant."
+                ),
+            }
         },
         "required": ["query"],
         # Let the agent say "let me look that up" while the search runs.

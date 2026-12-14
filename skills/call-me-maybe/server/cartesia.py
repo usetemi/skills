@@ -73,6 +73,12 @@ def create_tool(tool: dict) -> dict:
     return request("POST", "/v1/agents/tools", tool)
 
 
+def update_tool(tool_id: str, tool: dict) -> dict:
+    # PATCH takes every field of a webhook tool except "type" (400 if sent).
+    fields = {k: v for k, v in tool.items() if k != "type"}
+    return request("PATCH", f"/v1/agents/tools/{tool_id}", fields)
+
+
 def create_agent(name: str, config: dict) -> dict:
     return request("POST", "/v1/agents", {"name": name, "config": config})
 

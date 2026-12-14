@@ -111,7 +111,7 @@ class BuildAgentTest(unittest.TestCase):
         spec = json.loads((EXAMPLE / "agent.json").read_text())
         config = build_agent.agent_config(spec["config"], "hi")
         self.assertEqual(config["turn"]["inactivity_end_call_secs"], 240)
-        self.assertIn("anything else", config["system_tools"]["end_call"]["description"])
+        self.assertIn("goodbye", config["system_tools"]["end_call"]["description"])
 
     def test_rejects_api_limits(self):
         with self.assertRaises(SystemExit):

@@ -1,4 +1,4 @@
-"""Tools every calling agent gets: take_note and web_search.
+"""Tools every calling agent gets: take_note, web_search and ask_advisor.
 
 `build_agent.py` registers SPECS on every agent ahead of the deployment's own
 `tools.json`, and `callserver.py` serves `handlers()` ahead of its `tools.py`.
@@ -7,7 +7,7 @@ what it's asked, or look something up, fails the person it called.
 
 Cartesia has no built-in web search or note-taking (its system tools are
 end_call, skip_turn, voicemail_detection, send_dtmf, transfer_to_number and
-say_verbatim), so both are webhook tools served here.
+say_verbatim), so these are webhook tools served here.
 
 - `take_note` appends `{ts, conversation_id, note}` to `state/notes.jsonl`.
   Notes are follow-up work for the agent that placed the call.
@@ -15,6 +15,9 @@ say_verbatim), so both are webhook tools served here.
   answer for the ear. The Exa base comes from `EXA_API_BASE` (a base that
   injects Exa auth) or the Sprites gateway in a sprite labeled `conn:exa`.
   Without either, the tool tells the agent search is unavailable.
+- `ask_advisor` hands a judgment question to Claude Opus and returns a two
+  sentence answer (see `advisor.py`). The voice model stays fast; Opus is
+  called only when the agent needs careful reasoning.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ import threading
 import time
 import urllib.request
 
+import advisor
 import gateway
 
 SPECS = [
@@ -65,6 +69,34 @@ SPECS = [
         # Let the agent say "let me look that up" while the search runs.
         "pre_tool_speech": "auto",
     },
+    {
+        "name": "ask_advisor",
+        "description": (
+            "Asks a stronger model for judgment and returns a short answer. Use "
+            "it when the caller wants advice, a recommendation or a plan, when a "
+            "question needs careful reasoning (tradeoffs, math, a tricky "
+            "decision), or when they ask you to think harder. For current facts "
+            "use web_search instead. Say a short filler line first, like 'let me "
+            "think about that'. The advisor can't hear the call, so give it a "
+            "complete question and the context it needs. Then tell the caller "
+            "the answer in your own words."
+        ),
+        "properties": {
+            "question": {
+                "type": "string",
+                "description": "The question, complete on its own.",
+            },
+            "context": {
+                "type": "string",
+                "description": (
+                    "What the advisor needs from the call so far, in a few "
+                    "sentences: what the caller wants and facts they've given."
+                ),
+            },
+        },
+        "required": ["question"],
+        "pre_tool_speech": "auto",
+    },
 ]
 
 NAMES = frozenset(spec["name"] for spec in SPECS)
@@ -95,7 +127,7 @@ def spoken_answer(result: dict) -> str:
     return answer + sources
 
 
-def handlers(deployment: pathlib.Path, search=exa_answer) -> dict:
+def handlers(deployment: pathlib.Path, search=exa_answer, advise=advisor.ask) -> dict:
     """The standard tools' handlers for one deployment."""
     notes = deployment / "state" / "notes.jsonl"
     lock = threading.Lock()
@@ -127,4 +159,16 @@ def handlers(deployment: pathlib.Path, search=exa_answer) -> dict:
                 "take a note so it gets looked up after the call."
             )
 
-    return {"take_note": take_note, "web_search": web_search}
+    def ask_advisor(body: dict) -> str:
+        question = str(body.get("question") or "").strip()
+        if not question:
+            return "No question given. Work out what to ask, then try again."
+        try:
+            return advise(question, str(body.get("context") or "").strip())
+        except Exception:  # noqa: BLE001 - the caller hears a fallback, never a stack
+            return (
+                "The advisor isn't available right now. Answer as well as you can "
+                "yourself, and offer to take a note so it gets a proper look later."
+            )
+
+    return {"take_note": take_note, "web_search": web_search, "ask_advisor": ask_advisor}

@@ -13,7 +13,8 @@ Reads from DIR:
                       "required"}; each becomes a webhook tool served by
                       callserver.py at `<public-url>/tools/<name>`. The
                       standard tools (standard_tools.SPECS: take_note,
-                      web_search) are always registered ahead of these.
+                      web_search, ask_advisor) are always registered ahead
+                      of these.
 - `secret.txt`, `tool_token.txt` (0600).
 
 Writes `DIR/build_results.json` ({"agent_id", "webhook_id", "tool_ids"}).

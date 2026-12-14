@@ -10,10 +10,10 @@ Deployment directory (everything a deployment owns lives here):
 - `secret.txt`       webhook + operator secret. Mode 0600, never committed.
 - `tool_token.txt`   bearer token for webhook tools. Mode 0600, never committed.
 - `tools.py`         optional. Defines `TOOLS = {name: handler}` for tools
-                     beyond the standard `take_note` and `web_search`
-                     (standard_tools.py), which every server serves; each handler
-                     takes the tool's JSON body (a dict) and returns the plain
-                     text the voice agent hears. It is served at
+                     beyond the standard `take_note`, `web_search` and
+                     `ask_advisor` (standard_tools.py), which every server
+                     serves; each handler takes the tool's JSON body (a dict)
+                     and returns the plain text the voice agent hears. It is served at
                      `POST /tools/<name>`. Handlers must answer in about a
                      second: run slow work with `BackgroundJobs`.
                      May also define `on_call_end(record)`: called once per

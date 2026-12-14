@@ -1,5 +1,8 @@
 """Example webhook tools: a slow advisor behind start/fetch.
 
+These come on top of the standard take_note and web_search tools, which
+callserver.py serves for every deployment (standard_tools.py).
+
 callserver.py serves each entry of TOOLS at POST /tools/<name>. A handler gets
 the tool's JSON body and returns the plain text the voice agent hears. It must
 answer in about a second, so the slow model runs in BackgroundJobs.
@@ -9,13 +12,15 @@ import pathlib
 
 from callserver import BackgroundJobs
 
+HERE = pathlib.Path(__file__).resolve().parent
+
 
 def advise(notes: str) -> str:
     """Call your slow, stronger model here and return a short plain-text note."""
     raise NotImplementedError("plug in the advisor model for this deployment")
 
 
-JOBS = BackgroundJobs(pathlib.Path(__file__).resolve().parent / "state", advise)
+JOBS = BackgroundJobs(HERE / "state", advise)
 
 
 def start_advisor(body: dict) -> str:

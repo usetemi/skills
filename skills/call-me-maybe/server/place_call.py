@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 
 import cartesia
-from callserver import read_secret
+from callserver import conversation, read_secret
 
 
 def parse_vars(pairs: list[str]) -> dict:
@@ -89,23 +89,6 @@ def wait_for_transcript(deployment: pathlib.Path, server: str, call_id: str, sec
             pass
         time.sleep(5)
     return None
-
-
-def conversation(event: dict) -> list[dict]:
-    """Turns and tool calls from a terminal event, without timing metrics."""
-    lines = []
-    for turn in event.get("body") or []:
-        role = turn.get("role")
-        if role == "system":
-            continue
-        if turn.get("text"):
-            lines.append({"role": role, "text": turn["text"]})
-        for call in turn.get("tool_calls") or []:
-            lines.append(
-                {"role": role, "tool": call.get("name"), "arguments": call.get("arguments")}
-            )
-    end_reason = event.get("end_reason") or (event.get("call") or {}).get("end_reason")
-    return lines + [{"end_reason": end_reason}]
 
 
 if __name__ == "__main__":

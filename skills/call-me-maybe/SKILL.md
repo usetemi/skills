@@ -17,7 +17,7 @@ A Cartesia **Managed Agent** does the talking: it places an outbound call from a
 
 Two proven shapes:
 
-- **One-off tutor / companion**: agent with instructions only, no tools. Fastest path from idea to ringing phone.
+- **One-off tutor / companion**: instructions plus the standard tools, nothing else. Fastest path from idea to ringing phone.
 - **Coached session with a slow advisor**: the agent interviews; a second, stronger model reviews notes asynchronously behind two tools (`start_advisor` fires it and returns immediately, `fetch_updates` delivers its note later). The call never blocks on the slow model. `server/example/` is this shape.
 
 ## Architecture
@@ -44,6 +44,8 @@ Two proven shapes:
 | File | Role |
 |---|---|
 | `callserver.py` | The webhook server: call events, webhook tools, transcript reads. `BackgroundJobs` runs slow tool work. |
+| `standard_tools.py` | `take_note` and `web_search`, which every agent gets (see Standard tools). |
+| `gateway.py` | Finds an upstream's base URL: an env var, or the Sprites gateway connection for its host. |
 | `cartesia.py` | The API client. Owns the version header, the API base, and the mixed `/agents` vs `/v1/agents` paths. |
 | `build_agent.py` | Creates or updates the event webhook, tools and agent, then verifies by readback. `DEFAULT_CONFIG` is the canonical agent config. |
 | `place_call.py` | Dials one real phone. Never a test step. |
@@ -52,11 +54,11 @@ Two proven shapes:
 
 A deployment directory also holds `secret.txt` and `tool_token.txt` (mode 0600, enforced at startup, git-ignored) and the runtime `state/` and `build_results.json`. Secrets, phone numbers and transcripts never go in git.
 
-The API base comes from `CARTESIA_API_BASE` (any proxy that injects Cartesia auth) or, inside a sprite labeled `conn:cartesia`, the Sprites gateway. See `cartesia.py`.
+No shared code handles an API key. The Cartesia base comes from `CARTESIA_API_BASE` (any proxy that injects Cartesia auth) or, inside a sprite labeled `conn:cartesia`, the Sprites gateway; Exa's from `EXA_API_BASE` or a sprite labeled `conn:exa`. See `gateway.py`.
 
 ## Build order
 
-1. **Deployment directory.** Copy `server/example/`, write the instructions, set the agent's name, greeting, voice, timezone and voicemail message in `agent.json`, define tools in `tools.json` and their handlers in `tools.py` (or delete both for an instructions-only agent). Generate the two secret files with mode 0600.
+1. **Deployment directory.** Copy `server/example/`, write the instructions, set the agent's name, greeting, voice, timezone and voicemail message in `agent.json`, define any tools beyond the standard ones in `tools.json` and their handlers in `tools.py` (or delete both). Generate the two secret files with mode 0600.
 2. **Server.** `python3 server/callserver.py --deployment DIR` on the host, reachable at a public HTTPS URL.
 3. **Agent.** `python3 server/build_agent.py --deployment DIR --public-url https://...`. It creates the webhook (`/agents/webhooks`), each tool (`/v1/agents/tools`) and the agent (`/v1/agents`), records the ids in `build_results.json`, and exits non-zero unless `GET /v1/agents/{id}` shows the webhook, tools and system tools it sent. Re-running PATCHes instead of creating duplicates.
 4. **Test** with a simulated caller (below). Never by dialing the user.
@@ -67,7 +69,7 @@ The API base comes from `CARTESIA_API_BASE` (any proxy that injects Cartesia aut
 The end of a call should start its follow-up with no one asking: summarize it, act on anything the callee asked for, report back. Two hooks, pick by how the calling agent can be reached:
 
 - **The agent waits for the call.** `place_call.py --wait 1800` dials, then polls the deployment's own server until the call ends and prints the conversation as JSON lines (turns, tool calls, `end_reason`). An agent that can stay in its turn, or poll in short steps, processes the call the moment it ends. Short-lived exec paths that time out on long commands should poll `GET /transcript?call_id=<id>` (header `X-Webhook-Secret`) in a loop instead: 404 until the call ends, then the stored terminal event.
-- **The server hands the call off.** Define `on_call_end(record)` in the deployment's `tools.py`. `callserver.py` runs it once per call, on a background thread, right after storing the terminal event (`record` is what `GET /transcript` returns). Use it to wake or notify the agent that placed the call: write to its queue, call its wake endpoint, start its job. Keep secrets for that in the deployment directory, never in the code.
+- **The server hands the call off.** Define `on_call_end(record)` in the deployment's `tools.py`. `callserver.py` runs it once per call, on a background thread, right after storing the terminal event (`record` is what `GET /transcript` returns). Use it to wake or notify the agent that placed the call: write to its queue, call its wake endpoint, start its job. Keep secrets for that in the deployment directory, never in the code. `conversation(event)` in `callserver.py` turns the terminal event into the same JSON lines `--wait` prints. Prefer the wait when the agent can stay in its turn: a wake endpoint has to exist and accept the hook's call, and some agent hosts don't offer one.
 
 Either way, notes the callee asked for during the call (taken by a note tool, for example) are follow-up work for the calling agent, not just transcript lines. Simulated WebSocket sessions end as `call_failed` / `client_disconnected`; that is expected, not an error.
 
@@ -81,12 +83,20 @@ Either way, notes the callee asked for during the call (taken by a note tool, fo
 - `end_call` is enabled but **fenced**: only at wrap-up, only after asking whether there is anything else and hearing there is not (or a goodbye), and only after a clear goodbye. If the callee names one more thing, handle it and ask again. An agent that hangs up on its own timing will eventually hang up on the user mid-thought. State the fence in the instructions too.
 - `skip_turn`: stay silent when the caller's turn is clearly unfinished (trailing off, thinking aloud), `wait_timeout_secs: 120`.
 - `voicemail_detection`: usable only before any live human has spoken, with a message of **at most ~15 seconds**: who is calling and what about, nothing more. Longer gets cut off and sounds broken.
-- `send_dtmf`, `transfer_to_number`: disabled.
+- `send_dtmf`, `transfer_to_number`, `say_verbatim`: disabled.
+
+## Standard tools
+
+Every agent gets `take_note` and `web_search`: `build_agent.py` registers them ahead of the deployment's `tools.json`, `callserver.py` serves them ahead of its `tools.py`, and a deployment can't drop or redefine them. A caller that can't write down what it's asked, or look something up, fails the person it called.
+
+- `take_note` appends to `state/notes.jsonl`. Notes are follow-up work for the agent that placed the call.
+- `web_search` asks Exa's `/answer` (about 1.5 s on the sprite gateway) and returns the answer without `[n]` markers, plus source titles marked not to read aloud. It uses `pre_tool_speech: auto`, so the agent can say it's looking something up. If Exa can't be reached, the agent hears a fallback and offers a note instead.
+- Cartesia has no built-in search or notes. Its system tools are `end_call`, `skip_turn`, `voicemail_detection`, `send_dtmf`, `transfer_to_number` and `say_verbatim` ([2026-12-13](learnings/2026-12-13-tools-on-calls.md)). Name both standard tools in the instructions so the agent reaches for them.
 
 ## Webhook tools
 
 - Every tool is keyed per call by the `system__conversation_id` dynamic variable (`build_agent.py` adds the `conversation_id` property). **Dynamic-variable parameters cannot be `required`**; the API rejects the tool.
-- Tools run `execution_mode: immediate`, `pre_tool_speech: off`, `response_timeout_secs` around 20, bearer-token auth.
+- Tools run `execution_mode: immediate`, `pre_tool_speech: off` (a spec can set its own), `response_timeout_secs` around 20, bearer-token auth.
 - Long work never runs inside a tool call. The handler acknowledges in under a second and `BackgroundJobs` runs the work in a thread, retrying transport errors up to 3 times; a fetch tool returns the result when ready, or a "still thinking / proceed without it" message.
 - **Silence during a slow tool call reads as a hang.** If a fetch can take more than a few seconds (an advisor consult can take ~20), prompt the agent to say a short filler when it starts waiting and to check in every ~5 seconds until the result lands. Callers start saying "hello?" after ~10 seconds of silence, and the agent must never let that read as a cue to abandon the pending result. ([2026-11-17 interview](learnings/2026-11-17-cartesia-product-interview.md))
 

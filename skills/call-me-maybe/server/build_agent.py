@@ -11,7 +11,9 @@ Reads from DIR:
 - `instructions.txt`  the agent's spoken-behavior prompt.
 - `tools.json`        optional list of {"name", "description", "properties",
                       "required"}; each becomes a webhook tool served by
-                      callserver.py at `<public-url>/tools/<name>`.
+                      callserver.py at `<public-url>/tools/<name>`. The
+                      standard tools (standard_tools.SPECS: take_note,
+                      web_search) are always registered ahead of these.
 - `secret.txt`, `tool_token.txt` (0600).
 
 Writes `DIR/build_results.json` ({"agent_id", "webhook_id", "tool_ids"}).
@@ -30,6 +32,7 @@ import pathlib
 import sys
 
 import cartesia
+import standard_tools
 from callserver import read_secret
 
 MAX_INACTIVITY_END_CALL_SECS = 240  # the API rejects anything higher with 400 "Too big"
@@ -128,7 +131,7 @@ def tool_definition(spec: dict, public_url: str, tool_token: str) -> dict:
         "type": "webhook",
         "name": spec["name"],
         "description": spec["description"],
-        "pre_tool_speech": "off",
+        "pre_tool_speech": spec.get("pre_tool_speech", "off"),
         "execution_mode": "immediate",
         "response_timeout_secs": spec.get("response_timeout_secs", 20),
         "api_schema": {
@@ -145,6 +148,14 @@ def tool_definition(spec: dict, public_url: str, tool_token: str) -> dict:
             },
         },
     }
+
+
+def all_tool_specs(own: list[dict]) -> list[dict]:
+    """The standard tools first, then the deployment's own; names must not clash."""
+    clash = sorted(standard_tools.NAMES & {spec["name"] for spec in own})
+    if clash:
+        raise SystemExit(f"tools.json redefines standard tools: {', '.join(clash)}")
+    return standard_tools.SPECS + own
 
 
 def readback_problems(agent: dict, sent: dict) -> list[str]:
@@ -178,7 +189,7 @@ def main() -> None:
     spec = json.loads((deployment / "agent.json").read_text())
     config = agent_config(spec.get("config", {}), (deployment / "instructions.txt").read_text())
     tools_path = deployment / "tools.json"
-    tool_specs = json.loads(tools_path.read_text()) if tools_path.exists() else []
+    tool_specs = all_tool_specs(json.loads(tools_path.read_text()) if tools_path.exists() else [])
     secret = read_secret(deployment / "secret.txt")
     tool_token = read_secret(deployment / "tool_token.txt")
 

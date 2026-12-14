@@ -8,9 +8,7 @@ The API base comes from, in order:
 1. `CARTESIA_API_BASE`: any base URL that injects Cartesia auth for you
    (a proxy or gateway). This module never handles an API key itself.
 2. The Sprites gateway: inside a sprite labeled `conn:cartesia`, the
-   connection whose provider is `cartesia`, or a `custom_api` connection
-   whose display name is `cartesia` (any case). Gateway calls only work from
-   inside the labeled sprite; an org token outside it cannot call them.
+   connection whose upstream host is `api.cartesia.ai` (see gateway.py).
 
 Path versioning on this API is mixed and was learned by 404s: webhooks and
 calls live under `/agents/...`, agents, tools and WebSocket sessions under
@@ -21,13 +19,13 @@ than building paths by hand.
 from __future__ import annotations
 
 import json
-import os
 import urllib.error
 import urllib.request
 from typing import Any
 
+import gateway
+
 API_VERSION = "2026-08-14"
-SPRITES_GATEWAY_LIST = "https://api.sprites.dev/v1/gateway/list"
 
 
 class CartesiaError(RuntimeError):
@@ -38,19 +36,10 @@ class CartesiaError(RuntimeError):
 
 
 def api_base() -> str:
-    explicit = os.environ.get("CARTESIA_API_BASE")
-    if explicit:
-        return explicit.rstrip("/")
-    with urllib.request.urlopen(SPRITES_GATEWAY_LIST, timeout=30) as r:
-        gateway = json.load(r)
-    for conn in gateway.get("connections", []):
-        provider = conn.get("provider")
-        name = (conn.get("display_name") or "").lower()
-        if provider == "cartesia" or (provider == "custom_api" and name == "cartesia"):
-            return conn["gateway_base_url"].rstrip("/")
-    raise SystemExit(
-        "No Cartesia API base: set CARTESIA_API_BASE, or run inside a sprite labeled conn:cartesia."
-    )
+    try:
+        return gateway.base_url("CARTESIA_API_BASE", gateway.upstream("api.cartesia.ai"))
+    except gateway.NoBaseURL as e:
+        raise SystemExit(f"No Cartesia API base: {e}.") from None
 
 
 def request(method: str, path: str, body: Any = None, timeout: int = 90) -> Any:

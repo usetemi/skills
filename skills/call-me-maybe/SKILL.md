@@ -1,6 +1,6 @@
 ---
 name: call-me-maybe
-description: Build a reusable voice layer for AI agents on Cartesia Managed Agents: give an agent you normally type to (a personal assistant, a coworker agent, a coding agent) the ability to call the user by phone, hold a live spoken conversation, and hand back a transcript. Ships a stdlib-only Python webhook server and build/call scripts, with a fenced end-call configuration (the agent may hang up only after an anything-else check) and a WebSocket simulated caller for testing without dialing anyone. Continually a prototype. Use when the user wants to talk to an AI agent by phone instead of typing, wants an agent that calls them to coach, interview, remind, teach, or check in, or asks to build, debug, or extend a Cartesia voice agent or its call webhooks.
+description: Build a reusable voice layer for AI agents on Cartesia Managed Agents: give an agent you normally type to (a personal assistant, a coworker agent, a coding agent) the ability to call the user by phone, hold a live spoken conversation, and hand back a transcript. Ships a stdlib-only Python webhook server and build/call scripts, with a fenced end-call configuration (the agent hangs up only once the callee is done and after a goodbye) and a WebSocket simulated caller for testing without dialing anyone. Continually a prototype. Use when the user wants to talk to an AI agent by phone instead of typing, wants an agent that calls them to coach, interview, remind, teach, or check in, or asks to build, debug, or extend a Cartesia voice agent or its call webhooks.
 ---
 
 # call-me-maybe: a voice layer for calling AI agents
@@ -80,7 +80,7 @@ Either way, notes the callee asked for during the call (taken by a note tool, fo
 - `model: claude-sonnet-5`, `speculative_generation: true`, `prompt_optimization: false` (you wrote the prompt; don't let the platform rewrite it).
 - `audio.input.keyterms`: names and jargon the recognizer should expect. This measurably helps transcription. Pick `audio.output.voice_id` once and reuse it across agents for a consistent persona.
 - `turn.inactivity_end_call_secs` at most 240 (the API rejects more); `inactivity_check_in_secs: null` (no robotic "are you still there?").
-- `end_call` is enabled but **fenced**: only at wrap-up, only after asking whether there is anything else and hearing there is not (or a goodbye), and only after a clear goodbye. If the callee names one more thing, handle it and ask again. If the callee asks to end the call or says goodbye, that is the answer: say goodbye and end it without asking again ([2026-12-13](learnings/2026-12-13-tools-on-calls.md)). An agent that hangs up on its own timing will eventually hang up on the user mid-thought. State the fence in the instructions too.
+- `end_call` is enabled but **fenced**: only once the callee says goodbye, asks to end the call, or says they're finished with the call's purpose covered, and only after a clear goodbye. Don't ask "anything else?" or "anything to note?" before ending: on real calls that read as a nag ([2026-12-13](learnings/2026-12-13-tools-on-calls.md)). An agent that hangs up on its own timing will eventually hang up on the user mid-thought. State the fence in the instructions too.
 - `skip_turn`: stay silent when the caller's turn is clearly unfinished (trailing off, thinking aloud), `wait_timeout_secs: 120`.
 - `voicemail_detection`: usable only before any live human has spoken, with a message of **at most ~15 seconds**: who is calling and what about, nothing more. Longer gets cut off and sounds broken.
 - `send_dtmf`, `transfer_to_number`, `say_verbatim`: disabled.
@@ -130,7 +130,7 @@ The code now prevents the first five; they stay here so a reader working without
 - `inactivity_end_call_secs` above 240 → 400 "Too big".
 - A `required` dynamic-variable parameter → tool creation rejected.
 - Trusting a "created" response without the `GET` readback: attach steps fail silently.
-- Ending the call without the anything-else check, or abruptly.
+- Ending the call abruptly, without a goodbye, or before the callee is done.
 - Testing against the user's real phone "just once to check."
 - Going silent while a slow tool runs: the caller assumes the call died, and an agent that resumes without the pending result loses the point of the consult.
 - When a call errors or misbehaves (dropped audio, an abrupt end, a failed tool), gather the evidence first: the agent call id, the webhook event log (`state/events.jsonl`), and the stored transcript. Then ask the user whether to report it to Cartesia support. Don't invent a cause or a workaround before the logs are in hand; Cartesia wants the call log, not a bug report from memory.

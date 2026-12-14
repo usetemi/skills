@@ -17,8 +17,9 @@ Reads from DIR:
 - `secret.txt`, `tool_token.txt` (0600).
 
 Writes `DIR/build_results.json` ({"agent_id", "webhook_id", "tool_ids"}).
-Re-running reuses every id already recorded there and PATCHes the agent
-instead of creating a duplicate. Exits non-zero unless the agent read back
+Re-running reuses every id already recorded there and PATCHes the agent and
+each recorded tool (so changed tool wording reaches Cartesia) instead of
+creating duplicates. Exits non-zero unless the agent read back
 from the API carries the webhook, tools and system tools that were sent:
 create calls have reported success while an attach silently failed.
 """
@@ -38,17 +39,15 @@ from callserver import read_secret
 MAX_INACTIVITY_END_CALL_SECS = 240  # the API rejects anything higher with 400 "Too big"
 
 # The end_call fence. An agent that hangs up on its own timing eventually
-# hangs up on the callee mid-thought, so ending is allowed only at wrap-up,
-# after an explicit anything-else check and a clear goodbye. When the callee
-# asks to end the call, that request is the check: asking again is a nag.
+# hangs up on the callee mid-thought, so ending waits for the callee to be
+# done and for a clear goodbye. It does not ask "anything else?" first: on
+# real calls that question read as a nag (2026-12-13 learnings).
 END_CALL_DESCRIPTION = (
-    "Use only at wrap-up. First ask whether there is anything else. If the "
-    "caller names one more thing, handle it and ask again. Only after they "
-    "say there is nothing else, or say goodbye, say a clear, warm goodbye "
-    "and then end the call. Never end mid-thought, never end on your own "
-    "timing, never end without the goodbye. If the caller asks to end the "
-    "call or says goodbye, that is their answer: don't ask whether there is "
-    "anything else, just say goodbye and end it."
+    "Use only when the call is done: the caller says goodbye or asks to end "
+    "the call, or the call's purpose is covered and they have said they are "
+    "finished. Don't ask whether there is anything else, or anything to note, "
+    "before ending. Say a short, warm goodbye, then end the call. Never end "
+    "mid-thought, never end on your own timing, never end without the goodbye."
 )
 
 DEFAULT_CONFIG = {
@@ -210,9 +209,11 @@ def main() -> None:
         results["webhook_id"] = webhook["id"]
         save()
     for tool in tool_specs:
-        if tool["name"] not in results["tool_ids"]:
-            created = cartesia.create_tool(tool_definition(tool, public_url, tool_token))
-            results["tool_ids"][tool["name"]] = created["id"]
+        definition = tool_definition(tool, public_url, tool_token)
+        if tool["name"] in results["tool_ids"]:
+            cartesia.update_tool(results["tool_ids"][tool["name"]], definition)
+        else:
+            results["tool_ids"][tool["name"]] = cartesia.create_tool(definition)["id"]
             save()
 
     config["event_webhook_id"] = results["webhook_id"]

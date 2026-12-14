@@ -1,7 +1,9 @@
 """Tests for build_agent.py's config checks. Run: python3 -m unittest -v"""
 
 import unittest
+from unittest import mock
 
+import cartesia
 from build_agent import readback_problems
 
 
@@ -30,6 +32,14 @@ class ReadbackTest(unittest.TestCase):
             readback_problems({"config": got}, self.sent),
             ["event_webhook_id", "tools", "system_tools"],
         )
+
+
+class UpdateToolTest(unittest.TestCase):
+    def test_patch_leaves_out_type(self):
+        with mock.patch.object(cartesia, "request") as request:
+            cartesia.update_tool("t1", {"type": "webhook", "name": "n", "description": "d"})
+        expected = {"name": "n", "description": "d"}
+        request.assert_called_once_with("PATCH", "/v1/agents/tools/t1", expected)
 
 
 if __name__ == "__main__":

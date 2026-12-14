@@ -44,7 +44,8 @@ Two proven shapes:
 | File | Role |
 |---|---|
 | `callserver.py` | The webhook server: call events, webhook tools, transcript reads. `BackgroundJobs` runs slow tool work. |
-| `standard_tools.py` | `take_note` and `web_search`, which every agent gets (see Standard tools). |
+| `standard_tools.py` | `take_note`, `web_search` and `ask_advisor`, which every agent gets (see Standard tools). |
+| `advisor.py` | One short Opus answer for `ask_advisor`, tuned for the wait the caller hears. |
 | `gateway.py` | Finds an upstream's base URL: an env var, or the Sprites gateway connection for its host. |
 | `cartesia.py` | The API client. Owns the version header, the API base, and the mixed `/agents` vs `/v1/agents` paths. |
 | `build_agent.py` | Creates or updates the event webhook, tools and agent, then verifies by readback. `DEFAULT_CONFIG` is the canonical agent config. |
@@ -54,7 +55,7 @@ Two proven shapes:
 
 A deployment directory also holds `secret.txt` and `tool_token.txt` (mode 0600, enforced at startup, git-ignored) and the runtime `state/` and `build_results.json`. Secrets, phone numbers and transcripts never go in git.
 
-No shared code handles an API key. The Cartesia base comes from `CARTESIA_API_BASE` (any proxy that injects Cartesia auth) or, inside a sprite labeled `conn:cartesia`, the Sprites gateway; Exa's from `EXA_API_BASE` or a sprite labeled `conn:exa`. See `gateway.py`.
+No shared code handles an API key. The Cartesia base comes from `CARTESIA_API_BASE` (any proxy that injects Cartesia auth) or, inside a sprite labeled `conn:cartesia`, the Sprites gateway; Exa's from `EXA_API_BASE` or a sprite labeled `conn:exa`; Anthropic's from `ANTHROPIC_API_BASE` or a sprite labeled `conn:anthropic`. See `gateway.py`.
 
 ## Build order
 
@@ -87,11 +88,12 @@ Either way, notes the callee asked for during the call (taken by a note tool, fo
 
 ## Standard tools
 
-Every agent gets `take_note` and `web_search`: `build_agent.py` registers them ahead of the deployment's `tools.json`, `callserver.py` serves them ahead of its `tools.py`, and a deployment can't drop or redefine them. A caller that can't write down what it's asked, or look something up, fails the person it called.
+Every agent gets `take_note`, `web_search` and `ask_advisor`: `build_agent.py` registers them ahead of the deployment's `tools.json`, `callserver.py` serves them ahead of its `tools.py`, and a deployment can't drop or redefine them. A caller that can't write down what it's asked, look something up, or think a hard question through fails the person it called.
 
 - `take_note` appends to `state/notes.jsonl`. Notes are follow-up work for the agent that placed the call.
 - `web_search` asks Exa's `/answer` (about 1.5 s on the sprite gateway) and returns the answer without `[n]` markers, plus source titles marked not to read aloud. It uses `pre_tool_speech: auto`, so the agent can say it's looking something up. If Exa can't be reached, the agent hears a fallback and offers a note instead.
-- Cartesia has no built-in search or notes. Its system tools are `end_call`, `skip_turn`, `voicemail_detection`, `send_dtmf`, `transfer_to_number` and `say_verbatim` ([2026-12-13](learnings/2026-12-13-tools-on-calls.md)). Name both standard tools in the instructions so the agent reaches for them.
+- `ask_advisor` sends a judgment question, plus the context the agent passes, to Claude Opus 5.5 and returns at most two spoken sentences, so the voice model can stay fast. The wait is roughly time to first token plus output tokens over output speed, and Opus always thinks, with thinking counted as output. So the request sets `effort: low`, asks for two sentences, caps the input, and uses fast mode (`speed: fast`), retrying at standard speed on a 429. It uses `pre_tool_speech: auto` for the filler. Through the sprite gateway, a short question took about 1.2 s fast and 1.8 s at standard speed. It answers in one call, unlike the example's slow `start_advisor`/`fetch_updates` pair, which suits consults that take ~20 s.
+- Cartesia has no built-in search or notes. Its system tools are `end_call`, `skip_turn`, `voicemail_detection`, `send_dtmf`, `transfer_to_number` and `say_verbatim` ([2026-12-13](learnings/2026-12-13-tools-on-calls.md)). Name the standard tools in the instructions so the agent reaches for them.
 
 ## Webhook tools
 

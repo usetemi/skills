@@ -1,7 +1,9 @@
 """Example webhook tools: a slow advisor behind start/fetch.
 
-These come on top of the standard take_note and web_search tools, which
-callserver.py serves for every deployment (standard_tools.py).
+These come on top of the standard take_note, web_search and ask_advisor
+tools, which callserver.py serves for every deployment (standard_tools.py).
+ask_advisor answers in seconds; this pair is for a consult too slow for one
+tool call.
 
 callserver.py serves each entry of TOOLS at POST /tools/<name>. A handler gets
 the tool's JSON body and returns the plain text the voice agent hears. It must

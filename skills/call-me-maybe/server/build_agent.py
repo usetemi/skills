@@ -39,13 +39,16 @@ MAX_INACTIVITY_END_CALL_SECS = 240  # the API rejects anything higher with 400 "
 
 # The end_call fence. An agent that hangs up on its own timing eventually
 # hangs up on the callee mid-thought, so ending is allowed only at wrap-up,
-# after an explicit anything-else check and a clear goodbye.
+# after an explicit anything-else check and a clear goodbye. When the callee
+# asks to end the call, that request is the check: asking again is a nag.
 END_CALL_DESCRIPTION = (
     "Use only at wrap-up. First ask whether there is anything else. If the "
     "caller names one more thing, handle it and ask again. Only after they "
     "say there is nothing else, or say goodbye, say a clear, warm goodbye "
     "and then end the call. Never end mid-thought, never end on your own "
-    "timing, never end without the goodbye."
+    "timing, never end without the goodbye. If the caller asks to end the "
+    "call or says goodbye, that is their answer: don't ask whether there is "
+    "anything else, just say goodbye and end it."
 )
 
 DEFAULT_CONFIG = {

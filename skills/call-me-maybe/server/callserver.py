@@ -9,7 +9,9 @@ a deployment directory, or its secrets.
 Deployment directory (everything a deployment owns lives here):
 - `secret.txt`       webhook + operator secret. Mode 0600, never committed.
 - `tool_token.txt`   bearer token for webhook tools. Mode 0600, never committed.
-- `tools.py`         optional. Defines `TOOLS = {name: handler}`; each handler
+- `tools.py`         optional. Defines `TOOLS = {name: handler}` for tools
+                     beyond the standard `take_note` and `web_search`
+                     (standard_tools.py), which every server serves; each handler
                      takes the tool's JSON body (a dict) and returns the plain
                      text the voice agent hears. It is served at
                      `POST /tools/<name>`. Handlers must answer in about a
@@ -20,7 +22,7 @@ Deployment directory (everything a deployment owns lives here):
                      `GET /transcript` returns. Use it to hand the call to
                      the agent that placed it (wake it, queue it, notify).
 - `state/`           written by this server: `events.jsonl`, `calls.json`,
-                     `transcripts/<call_id>.json`, `jobs/`.
+                     `transcripts/<call_id>.json`, `notes.jsonl`, `jobs/`.
 
 Endpoints:
 - `GET  /health`                    "ok", no auth.
@@ -54,6 +56,8 @@ import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+import standard_tools
 
 ToolHandler = Callable[[dict], str]
 SEEN_LIMIT = 1000
@@ -151,14 +155,19 @@ CallEndHook = Callable[[dict], None]
 
 
 def load_tools(deployment: pathlib.Path) -> tuple[dict[str, ToolHandler], CallEndHook | None]:
-    """Return the deployment's tool handlers and its optional `on_call_end`."""
+    """Return the standard tools plus the deployment's own, and its optional `on_call_end`."""
+    tools = standard_tools.handlers(deployment)
     path = deployment / "tools.py"
     if not path.exists():
-        return {}, None
+        return tools, None
     spec = importlib.util.spec_from_file_location("deployment_tools", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return dict(getattr(module, "TOOLS", {})), getattr(module, "on_call_end", None)
+    own = dict(getattr(module, "TOOLS", {}))
+    clash = sorted(standard_tools.NAMES & own.keys())
+    if clash:
+        raise SystemExit(f"tools.py redefines standard tools: {', '.join(clash)}")
+    return {**tools, **own}, getattr(module, "on_call_end", None)
 
 
 def run_call_end_hook(hook: CallEndHook, record: dict) -> None:

@@ -1,15 +1,16 @@
 """Example webhook tools: a slow advisor behind start/fetch.
 
+These come on top of the standard take_note and web_search tools, which
+callserver.py serves for every deployment (standard_tools.py).
+
 callserver.py serves each entry of TOOLS at POST /tools/<name>. A handler gets
 the tool's JSON body and returns the plain text the voice agent hears. It must
 answer in about a second, so the slow model runs in BackgroundJobs.
 """
 
-import json
 import pathlib
-import urllib.request
 
-from callserver import BackgroundJobs, conversation, read_secret
+from callserver import BackgroundJobs
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -41,30 +42,3 @@ def fetch_updates(body: dict) -> str:
 
 
 TOOLS = {"start_advisor": start_advisor, "fetch_updates": fetch_updates}
-
-
-def on_call_end(record: dict) -> None:
-    """Wake the agent that placed the call by firing a Claude Code routine.
-
-    Needs `wake_url.txt` (the routine's fire URL) and `wake_token.txt` (its
-    token, mode 0600) in the deployment directory; does nothing without them.
-    The routine's session gets the conversation as its first message.
-    """
-    url_file, token_file = HERE / "wake_url.txt", HERE / "wake_token.txt"
-    if not (url_file.exists() and token_file.exists()):
-        return
-    event = record["event"]
-    lines = "\n".join(json.dumps(line, ensure_ascii=False) for line in conversation(event))
-    text = f"Call ended. call_id={event.get('call_id')}\n{lines}"[:60000]
-    req = urllib.request.Request(
-        url_file.read_text().strip(),
-        data=json.dumps({"text": text}).encode(),
-        headers={
-            "Authorization": f"Bearer {read_secret(token_file)}",
-            "anthropic-version": "2023-06-01",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=20) as r:
-        r.read()

@@ -16,7 +16,7 @@ import os
 import urllib.request
 from collections.abc import Callable
 
-SPRITES_GATEWAY_LIST = "https://api.sprites.dev/v1/gateway/list"
+SPRITES_GATEWAY_LIST = "http://sprite.internal/v1/gateway/list"
 
 
 class NoBaseURL(RuntimeError):
